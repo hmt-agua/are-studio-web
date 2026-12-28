@@ -1,0 +1,690 @@
+const $ = (s) => document.querySelector(s);
+const esc = (v) =>
+  String(v)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll('"', "&quot;");
+const paths = {
+  logo: "M2 7 12 2l10 5-10 5Z M2 12l10 5 10-5M2 17l10 5 10-5",
+  Home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z",
+  Practice: "M12 6Q8 3 2 5v15q6-2 10 1 4-3 10-1V5q-6-2-10 1v15",
+  Review: "M6 3h12v18l-6-4-6 4Z",
+  Progress: "M4 20V10m8 10V3m8 17V7",
+  settings:
+    "M3 7h4m5 0h9M3 17h9m5 0h4M7 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M12 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0",
+  next: "m9 6 6 6-6 6",
+  arrow: "M4 12h16m-6-6 6 6-6 6",
+  shuffle:
+    "M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2",
+  PA: "M2 6l7-3 6 3 7-3v15l-7 3-6-3-7 3ZM9 3v15m6-12v15",
+  PPD: "M2 21h20M4 21V9l9-6v18m0-13 7 3v10M8 11v1m0 3v1m9-3v1m0 3v1",
+  PDD: "M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M8 5l9 5v4",
+  check: "m4 12 5 5L20 6",
+  wrong: "M5 5l14 14M19 5 5 19",
+  edit: "m4 16 13-13 4 4-13 13-5 1Zm10-10 4 4",
+  grid: "M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3Zm11 0h7v7h-7Z",
+};
+const icon = (k) =>
+  `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[k]}"/></svg>`;
+const btn = (action, label, css = "", attr = "") =>
+  `<button data-do="${esc(action)}" class="${css}" ${attr}>${label}</button>`;
+const row = (action, k, title, subtitle = "", color = "") =>
+  btn(
+    action,
+    `<i class="${color}">${icon(k)}</i><span>${esc(title)}<small>${esc(subtitle)}</small></span>${icon("next")}`,
+    "row card",
+  );
+const options = (a, selected) =>
+  a
+    .map(
+      ([v, label]) =>
+        `<option value="${esc(v)}" ${v === selected ? "selected" : ""}>${esc(label)}</option>`,
+    )
+    .join("");
+const select = (id, label, a, v) =>
+  `<label>${label}<select id="${id}">${options(a, v)}</select></label>`;
+const pct = (n, m) => (m ? Math.round((100 * n) / m) : 0);
+const bar = (n) =>
+  `<div class="bar"><div style="width:${Math.min(100, n)}%"></div></div>`;
+const all = () => [...starter, ...state.custom];
+const topics = () => [...new Set(all().map((q) => q.topic))].sort();
+const byId = () => new Map(all().map((q) => [q.id, q]));
+function latest() {
+  return new Map(state.history.map((h) => [h.id, h]));
+}
+const missed = () =>
+  [...latest().values()].filter((h) => !h.ok).map((h) => h.id);
+const divs = Object.keys(divisions);
+let page = "Home",
+  division = "",
+  section = "",
+  obj = "",
+  topic = "",
+  mode = "Practice",
+  picks = [],
+  busy = false,
+  profile,
+  offline = false;
+const week = 604800000;
+function home() {
+  const count = state.history.filter((h) => h.day === day()).length,
+    g = state.settings.goal,
+    seen = latest();
+  return `<small class="date">${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</small>
+ ${hasLibrary ? "<small>ARE Studio V2 · Private study</small>" : ""}<h1>Study dashboard</h1>
+ ${Date.now() - (state.exported || state.since) >= week ? row("Settings", "clock", "Weekly backup due", "Save a copy outside this browser") : ""}
+ ${resume()}
+ <section class="hero"><div class="goal">Daily goal ${btn("goal", icon("edit"), "", 'aria-label="Edit daily goal"')}</div>
+ <div class="number">${count} <b>/ ${g}</b> <small>questions</small></div>
+ ${bar(pct(count, g))}
+ ${btn("daily", (count >= g ? "Keep practicing" : "Start practice") + icon("arrow"), "primary")}</section>
+ <h2>Exam divisions</h2><div class="cards">${divs
+   .map((d) => {
+     const qs = all().filter((q) => q.division === d),
+       n = qs.filter((q) => seen.has(q.id)).length;
+     return btn(
+       d,
+       `<div class="flex"><i>${icon(d)}</i><strong>${d}</strong>${icon("next")}</div><span>${divisions[d][0]}</span>${bar(pct(n, qs.length))}<small>${n} of ${qs.length} practiced</small>`,
+       "card division " + d,
+     );
+   })
+   .join("")}</div>
+ <h2>Quick practice</h2><div class="quick">${row("random", "shuffle", "Random practice", "10 mixed questions", "purple")}${row("mock", "clock", "Timed mock exam", "Choose a division", "orange")}</div>`;
+}
+function resume() {
+  const a = state.session;
+  return a
+    ? row(
+        "Study",
+        "Practice",
+        "Resume · " + a.name,
+        state.history.length - a.start + " / " + a.ids.length + " answered",
+      )
+    : "";
+}
+const formats = [
+  ["quiz", "Choice questions"],
+  ["image_flashcard", "Flashcards · self-check"],
+  ["card_match", "Match source cards"],
+  ["pdf_item", "2016 exam · provisional keys"],
+  ["pdf_practice_set", "2016 practice sets · self-check"],
+];
+let format = "quiz";
+const hasLibrary = window.embeddedBank?.questions?.some((q) => q.kind);
+const isQuiz = (q) =>
+  !q.kind || ["single_choice", "multiple_select"].includes(q.kind);
+function images(paths = []) {
+  return paths
+    .map(
+      (path) =>
+        `<img class="source" loading="lazy" alt="Study material · ${esc(path.split("/").pop())}" ${window.encryptedLibrary ? "data-media" : "src"}="${esc(path)}">`,
+    )
+    .join("");
+}
+function note(q) {
+  if (q.kind === "pdf_item")
+    return (
+      "2016 · Provisional OCR key. Verify the numbered item and solution. " +
+      (q.adapted
+        ? "Use the adapted options below."
+        : "Use only letters printed for this question.")
+    );
+  if (q.kind === "pdf_practice_set")
+    return "2016 · Check current code requirements. Rate the whole set after review.";
+  if (q.kind === "card_match") return "Match the image to its source card.";
+  return "";
+}
+function pool() {
+  return all().filter(
+    (q) =>
+      (format === "quiz" ? isQuiz(q) : q.kind === format) &&
+      (!division || q.division === division || q.related?.includes(division)) &&
+      q.objective.startsWith(section) &&
+      (!obj || q.objective === obj) &&
+      (!topic || q.topic === topic),
+  );
+}
+function practice() {
+  const ss = division ? divisions[division].slice(1) : [];
+  const os = section ? objectives[division][section - 1].split("|") : [];
+  const size = pool().length;
+  return `<h1>Practice</h1>${resume()}<section class="card pad">
+ ${hasLibrary ? select("format", "Practice type", formats, format) : ""}
+ ${
+   format !== "quiz"
+     ? "<p>Source materials · Practice only. Results include self-ratings and provisional keys.</p>"
+     : select(
+         "mode",
+         "Session",
+         ["Practice", "Timed mock"].map((x) => [x, x]),
+         mode,
+       )
+ }
+ ${select("division", "Division", [["", "All divisions"], ...divs.map((x) => [x, x + " · " + divisions[x][0]])], division)}
+ ${division && format === "quiz" ? select("section", "Section", [["", "All sections"], ...ss.map((x, i) => [String(i + 1), i + 1 + ". " + x])], section) : ""}
+ ${section ? select("obj", "Objective", [["", "All objectives"], ...os.map((x, i) => [section + "." + (i + 1), section + "." + (i + 1) + " " + x])], obj) : ""}
+ ${select("topic", "Knowledge topic", [["", "All topics"], ...topics().map((x) => [x, x])], topic)}
+ <p>${size} available · Random order</p>
+ <label>Questions<input id="count" type="number" min="1" max="${size}" value="${Math.min(size, mode === "Practice" ? 10 : 30)}"></label>
+ ${mode === "Practice" ? "" : `<label>Minutes<input type="number" min="1" max="600" id="minutes" value="45"></label><p>Short mock · Time continues while away. Results appear at the end.</p>`}
+ ${btn("begin", "Start session", "primary", size ? "" : "disabled")}</section>`;
+}
+function feedback(q, h) {
+  return `<div class="explain"><b class="${h.ok ? "good" : "bad"}">${h.ok ? "Correct" : "Incorrect"}</b>
+ <p>${q.selfCheck ? "Target" : q.kind === "pdf_item" ? "Provisional key" : "Answer"} · ${q.answer.map((i) => esc(q.choices[i])).join(" + ")}</p>
+ ${esc(q.en)}${images(q.back)}<p>${btn("zh", state.settings.zh ? "Hide 中文" : "Show 中文", "link")}</p>
+ ${state.settings.zh ? `<p lang="zh-Hant">${esc(q.zh)}</p>` : ""}<small>${esc(q.reference)}</small></div>`;
+}
+function mark(id) {
+  return btn(
+    "mark:" + id,
+    icon("Review"),
+    state.bookmarks.includes(id) ? "marked" : "",
+    'aria-label="Toggle bookmark" aria-pressed="' +
+      state.bookmarks.includes(id) +
+      '"',
+  );
+}
+function review() {
+  const wrong = missed(),
+    saved = state.bookmarks,
+    map = byId(),
+    recent = latest();
+  return (
+    "<h1>Review</h1>" +
+    [
+      ["Incorrect answers", wrong, "wrong"],
+      ["Bookmarks", saved, "Review"],
+    ]
+      .map(
+        ([title, ids, k]) => `
+ <h2>${title} · ${ids.length}</h2>${ids.length ? btn(k === "wrong" ? "retry" : "saved", "Practice set", "primary") : "<p>Nothing here yet.</p>"}
+ ${ids
+   .map((id) => {
+     const q = map.get(id),
+       h = recent.get(id);
+     return `<details class="card pad"><summary>${esc(q.prompt)}</summary>${mark(id)}${images(q.front)}${h ? "Your latest answer · " + h.picks.map((i) => esc(q.choices[i])).join(", ") + feedback(q, h) : ""}</details>`;
+   })
+   .join("")}`,
+      )
+      .join("")
+  );
+}
+function analytics() {
+  const map = byId();
+  return (
+    "<h1>Progress</h1><p>" +
+    state.history.length +
+    ` answers · All-time accuracy${hasLibrary ? " · includes self-ratings and provisional keys" : ""}</p>` +
+    [
+      ["Division", divs, "division"],
+      ["Topic", topics(), "topic"],
+    ]
+      .map(
+        ([label, group, k]) =>
+          "<h2>By " +
+          label.toLowerCase() +
+          '</h2><section class="card pad">' +
+          group
+            .map((x) => {
+              const a = state.history.filter((h) => map.get(h.id)[k] === x),
+                n = a.filter((h) => h.ok).length,
+                v = pct(n, a.length);
+              return `<div class="flex"><b>${esc(x)}</b><small>${n}/${a.length} correct · ${a.length ? v + "%" : "—"}</small></div>${bar(v)}`;
+            })
+            .join("") +
+          "</section>",
+      )
+      .join("")
+  );
+}
+function study() {
+  const a = state.session,
+    rows = state.history.slice(a.start),
+    i = rows.length - Number(a.feedback),
+    map = byId();
+  if (i === a.ids.length || (a.end && Date.now() >= a.end)) {
+    const n = rows.filter((h) => h.ok).length;
+    return (
+      `<h1>Session results</h1><section class="card pad"><h2>${pct(n, a.ids.length)}% · ${n} of ${a.ids.length} correct</h2><p>${a.ids.length - rows.length} unanswered</p>${btn("finish", "Done", "primary")}</section>` +
+      rows
+        .map((h) => {
+          const q = map.get(h.id);
+          return `<details class="card pad"><summary>${h.ok ? "✓" : "×"} · ${esc(q.prompt)}</summary>${mark(q.id)}${images(q.front)}Your answer · ${h.picks.map((j) => esc(q.choices[j])).join(", ")}${feedback(q, h)}</details>`;
+        })
+        .join("")
+    );
+  }
+  const q = map.get(a.ids[i]),
+    h = rows[i],
+    multi = q.answer.length > 1;
+  return `<div class="flex"><b>${esc(a.name)} · ${i + 1}/${a.ids.length}</b>${a.end ? '<b id="timer"></b>' : ""}${mark(q.id)}</div>${bar(pct(i + 1, a.ids.length))}
+ <section class="card pad"><small>${q.division} · ${q.objective === "—" ? "Source study" : q.objective + " " + objective(q.division, q.objective)} · ${esc(q.topic)}</small>
+ <h2>${esc(q.prompt)}</h2>${note(q) ? `<p>${note(q)}</p>` : ""}${images(q.front)}
+ ${q.selfCheck && !h ? `<details><summary>Reveal solution & rate yourself</summary>${images(q.back)}` : ""}
+ <p>${q.selfCheck ? "Self-assessment" : multi ? "Select all that apply" : "Select one answer"}</p>
+ ${q.choices
+   .map((x, j) => {
+     const selected = (h ? h.picks : picks).includes(j);
+     return btn(
+       "pick:" + j,
+       `<b>${String.fromCharCode(65 + j)}</b> ${q.tiles?.[j] ? `<span>${images(q.tiles[j])}</span>` : esc(x)} ${h && q.answer.includes(j) ? icon("check") : selected ? icon(h ? "wrong" : "check") : ""}`,
+       "option " +
+         (h && q.answer.includes(j)
+           ? "good"
+           : selected
+             ? h
+               ? "bad"
+               : "chosen"
+             : ""),
+       'aria-pressed="' + selected + '" ' + (h ? "disabled" : ""),
+     );
+   })
+   .join("")}
+ ${q.selfCheck && !h ? "</details>" : ""}
+ ${h ? feedback(q, h) : ""}
+ ${btn(h ? "next" : "submit", h ? (i + 1 === a.ids.length ? "View results" : "Next question") : a.end ? "Submit & continue" : "Check answer", "primary", !h && !picks.length ? "disabled" : "")}</section>`;
+}
+function settings() {
+  const s = state.settings;
+  return `<h1>Settings</h1>${window.encryptedLibrary ? btn("lock", "Lock library", "link") : ""}<section class="card pad"><b>Local profile · ${esc(profile)}</b>
+ <p>Profiles separate records on this device. Anyone using this browser can switch profiles.</p>
+ ${btn("profile", "Switch or create profile", "link")}
+ ${select(
+   "theme",
+   "Appearance",
+   [
+     ["auto", "System"],
+     ["light", "Light"],
+     ["dark", "Dark"],
+   ],
+   s.theme,
+ )}
+ ${btn("goal", "Daily goal · " + s.goal, "link")} ${btn("zh", "繁體中文 · " + (s.zh ? "On" : "Off"), "link")}</section>
+ <h2>Data protection</h2><section class="card pad">
+ <b>${window.encryptedLibrary ? "Encrypted library · Images available offline once cached" : hosted ? "Online access required" : offline ? "Offline files ready" : "Offline cache not confirmed"}</b><p>Last export requested · ${state.exported ? new Date(state.exported).toLocaleString() : "Never"}</p>
+ <p>Save a copy to Files weekly. Clearing browser data removes local records and snapshots.</p>
+ ${btn("export", "Export full backup", "primary")}
+ <label>Restore full backup<input type="file" id="restore" accept=".json,application/json"></label>
+ <div id="snapshots"></div></section>
+ <h2>Question bank</h2><section class="card pad">${starter.length} built in · ${state.custom.length} imported
+ <p>${btn("template", "Download JSON template", "link")}</p>
+ <label>Add questions<input type="file" id="import" accept=".json,application/json"></label>
+ </section><p>ARE Studio ${hasLibrary ? "V2" : "V1"} · Objectives mapped to the <a href="https://www.ncarb.org/sites/default/files/ARE5-Guidelines.pdf" rel="noreferrer" target="_blank">NCARB ARE 5.0 Guidelines</a> (October 2026).</p>`;
+}
+const tabs = {
+  Home: home,
+  Practice: practice,
+  Review: review,
+  Progress: analytics,
+};
+function render(top = false) {
+  const expanded = [...document.querySelectorAll("details[open] summary")].map(
+    (n) => n.textContent,
+  );
+  document.documentElement.dataset.theme = state.settings.theme;
+  $("header").innerHTML =
+    btn("Home", icon("logo") + "ARE Studio", "brand") +
+    "<small>" +
+    icon("check") +
+    " Saved locally</small>" +
+    btn("Settings", icon("settings"), "gear", 'aria-label="Settings"');
+  $("nav").innerHTML = Object.keys(tabs)
+    .map((k) =>
+      btn(
+        k,
+        icon(k) + k,
+        page === k || (page === "Study" && k === "Practice") ? "active" : "",
+      ),
+    )
+    .join("");
+  $("main").innerHTML =
+    { ...tabs, Settings: settings, Study: study }[page]() +
+    "<footer>Independent study tool · Not an official NCARB product</footer>";
+  if (!top)
+    document
+      .querySelectorAll("details")
+      .forEach(
+        (d) =>
+          (d.open = expanded.includes(d.querySelector("summary").textContent)),
+      );
+  if (page === "Settings") snapshots().catch(fail);
+  if (top) scrollTo(0, 0);
+  tick();
+}
+async function snapshots() {
+  const keys = await request(
+    db.transaction("records").objectStore("records").getAllKeys(),
+  );
+  const el = $("#snapshots");
+  if (el)
+    el.innerHTML =
+      "<h3>Local recovery</h3>" +
+      keys
+        .reverse()
+        .filter((k) => k === "previous" || k.startsWith("daily:"))
+        .map((k) =>
+          btn(
+            "recover:" + k,
+            k === "previous" ? "Before last restore" : k.slice(6),
+            "link",
+          ),
+        )
+        .join(" ");
+}
+function tick() {
+  if (!$("#timer")) return;
+  const left = Math.ceil((state.session.end - Date.now()) / 1000);
+  if (left <= 0) {
+    render(true);
+    return;
+  }
+  $("#timer").textContent =
+    Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+}
+setInterval(() => {
+  if (!busy) tick();
+}, 500);
+function go(p) {
+  page = p;
+  if (page === "Study") picks = [];
+  render(true);
+}
+function configure(d = "", m = "Practice") {
+  division = d;
+  section = obj = topic = "";
+  format = "quiz";
+  mode = m;
+  go("Practice");
+}
+async function save(change, replacing = false) {
+  $("header small").textContent = "Saving…";
+  const next = structuredClone(state);
+  change(next);
+  await commit(next, replacing);
+}
+async function start(name, ids, n = ids.length, minutes = 0) {
+  if (
+    state.session &&
+    !confirm(
+      "Replace the previous session? Recorded answers will stay in history.",
+    )
+  )
+    return;
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [ids[j], ids[i]] = [ids[i], ids[j]];
+  }
+  await save(
+    (s) =>
+      (s.session = {
+        name,
+        ids: ids.slice(0, n),
+        start: s.history.length,
+        feedback: false,
+        end: minutes ? Date.now() + minutes * 60000 : 0,
+      }),
+  );
+  go("Study");
+}
+function download(data, name) {
+  const href = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+  );
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = name + ".json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(href), 60000);
+}
+async function restore(raw) {
+  const data = validate(raw);
+  if (
+    !confirm(
+      "Replace this profile with " +
+        data.history.length +
+        " answers and " +
+        data.custom.length +
+        " imported questions? This also replaces the previous recovery copy.",
+    )
+  )
+    return;
+  $("header small").textContent = "Saving…";
+  await commit(data, true);
+  configure();
+}
+async function action(k) {
+  if (k === "lock") return location.reload();
+  const a = state.session;
+  if (
+    ["Review", "Progress"].includes(k) &&
+    a?.end > Date.now() &&
+    state.history.length - a.start < a.ids.length
+  )
+    throw Error("Review and analytics unlock after your timed mock.");
+  if (k === "Practice") return configure();
+  if (k in tabs || k === "Settings" || k === "Study") return go(k);
+  if (divs.includes(k)) return configure(k);
+  if (k === "mock") return configure("", "Timed mock");
+  if (k === "daily" || k === "random") {
+    const remaining =
+      state.settings.goal - state.history.filter((h) => h.day === day()).length;
+    return start(
+      k === "daily" ? "Daily practice" : "Random practice",
+      all()
+        .filter(isQuiz)
+        .map((q) => q.id),
+      k === "daily" && remaining > 0 ? remaining : 10,
+    );
+  }
+  if (k === "retry" || k === "saved")
+    return start(
+      k === "retry" ? "Incorrect answers" : "Bookmarks",
+      k === "retry" ? missed() : [...state.bookmarks],
+    );
+  if (k === "begin") {
+    if (
+      !$("#count").reportValidity() ||
+      ($("#minutes") && !$("#minutes").reportValidity())
+    )
+      return;
+    return start(
+      (division || "Mixed") + " · " + mode,
+      pool().map((q) => q.id),
+      +$("#count").value,
+      Number($("#minutes")?.value || 0),
+    );
+  }
+  if (k.startsWith("mark:")) {
+    const id = k.slice(5);
+    if (state.bookmarks.includes(id) && !confirm("Remove this bookmark?"))
+      return;
+    await save(
+      (s) =>
+        (s.bookmarks = s.bookmarks.includes(id)
+          ? s.bookmarks.filter((v) => v !== id)
+          : [...s.bookmarks, id]),
+    );
+  }
+  if (k === "goal") {
+    const goal = prompt("Questions per day (1–500)", state.settings.goal);
+    if (goal === null) return;
+    check(
+      Number.isInteger(+goal) && +goal >= 1 && +goal <= 500,
+      "Enter a goal from 1 to 500.",
+    );
+    await save((s) => (s.settings.goal = +goal));
+  }
+  if (k === "zh") await save((s) => (s.settings.zh = !s.settings.zh));
+  if (k === "profile") {
+    const name = prompt(
+      "Enter a new or existing profile name",
+      profile,
+    )?.trim();
+    if (!name) return;
+    check(name.length <= 60, "Use up to 60 characters.");
+    localStorage.setItem(profileKey, name);
+    location.reload();
+    return;
+  }
+  if (k === "finish") {
+    await save((s) => (s.session = null));
+    return go("Home");
+  }
+  if (k === "next") {
+    await save((s) => (s.session.feedback = false));
+    return go("Study");
+  }
+  if (k.startsWith("pick:") || k === "submit") {
+    if (a.end && a.end <= Date.now()) return render(true);
+    const id = a.ids[state.history.length - a.start],
+      q = byId().get(id);
+    if (a.feedback || !q) return;
+    if (k === "submit") {
+      check(selection(picks, q), "Choose an answer.");
+      const time = Date.now();
+      await save((s) => {
+        s.history.push({
+          id,
+          picks: [...picks],
+          time,
+          day: day(time),
+          ok: correct(q, picks),
+        });
+        s.session.feedback = !a.end;
+      });
+      picks = [];
+      render(!!a.end);
+      if (!a.end) $(".explain").scrollIntoView({ block: "nearest" });
+      return;
+    }
+    const j = Number(k.slice(5));
+    picks =
+      q.answer.length === 1
+        ? [j]
+        : picks.includes(j)
+          ? picks.filter((v) => v !== j)
+          : [...picks, j];
+  }
+  if (k === "template")
+    download(
+      {
+        version: 1,
+        questions: [
+          {
+            ...starter[2],
+            id: "custom-001",
+            prompt:
+              "Replace this example before importing. " + starter[2].prompt,
+          },
+        ],
+      },
+      "question-template",
+    );
+  if (k === "export") {
+    const exported = Date.now();
+    download({ ...state, exported }, "ARE-backup-" + day() + "-" + exported);
+    await save((s) => (s.exported = exported));
+  }
+  if (k.startsWith("recover:")) return restore(await read(k.slice(8)));
+  render();
+}
+async function change(el) {
+  const v = el.value;
+  switch (el.id) {
+    case "theme":
+      await save((s) => (s.settings.theme = v));
+      break;
+    case "format":
+      format = v;
+      mode = "Practice";
+      topic = section = obj = "";
+      break;
+    case "mode":
+      mode = v;
+      break;
+    case "division":
+      division = v;
+      section = obj = "";
+      break;
+    case "section":
+      section = v;
+      obj = "";
+      break;
+    case "obj":
+      obj = v;
+      break;
+    case "topic":
+      topic = v;
+      break;
+    case "import":
+    case "restore": {
+      const f = el.files[0];
+      el.value = "";
+      if (!f) return;
+      const data = JSON.parse(await f.text());
+      if (el.id === "restore") return restore(data);
+      const qs = bank(data, all());
+      if (!confirm("Add " + qs.length + " questions to this profile?")) return;
+      await save((s) => (s.custom = s.custom.concat(qs)));
+      break;
+    }
+    default:
+      return;
+  }
+  render();
+}
+function fail(e) {
+  const box = $("[role=alert]");
+  box.hidden = false;
+  box.textContent = e.message + " · Tap to dismiss";
+  box.onclick = () => (box.hidden = true);
+  if ($("header small")?.textContent === "Saving…")
+    $("header small").textContent = "Save failed";
+}
+async function run(fn) {
+  if (busy) return;
+  busy = true;
+  try {
+    await fn();
+  } catch (e) {
+    fail(e);
+  } finally {
+    busy = false;
+  }
+}
+document.onclick = (e) => {
+  const b = e.target.closest("[data-do]");
+  if (b) run(() => action(b.dataset.do));
+};
+document.onchange = (e) => run(() => change(e.target));
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !busy && page === "Home" && state && $(".brand"))
+    render();
+});
+const profileKey =
+  "studio-profile:" + location.pathname.replace(/index.html$/, "");
+async function boot() {
+  profile = localStorage.getItem(profileKey) || "Personal";
+  if (hosted && !hasLibrary)
+    throw Error("Library unavailable. Sign in again and reload.");
+  starter = bank(
+    window.embeddedBank ||
+      (await (await fetch("./data/questions.json")).json()),
+  );
+  await openStore(profile);
+  render();
+  if (!hosted && "serviceWorker" in navigator && !window.embeddedBank) {
+    await navigator.serviceWorker.register("./sw.js");
+    await navigator.serviceWorker.ready;
+    offline = true;
+    if (page === "Settings") render();
+  }
+}
+boot().catch((e) => {
+  if (!$(".brand"))
+    $("main").textContent =
+      "Could not open study data. Keep browser storage intact and retry.";
+  fail(e);
+});
