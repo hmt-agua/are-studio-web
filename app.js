@@ -66,6 +66,127 @@ let page = "Home",
   busy = false,
   profile,
   offline = false;
+// Derive the next set from existing answer history, including pre-upgrade backups.
+function schedule(questions, history, now = Date.now()) {
+  const records = new Map(),
+    weak = new Set();
+  const today = Date.parse(day(now));
+  for (const [i, h] of history.entries()) {
+    const prev = records.get(h.id);
+    const streak = h.ok
+      ? (prev?.streak || 0) + Number(!prev?.h.ok || prev.h.day !== h.day)
+      : 0;
+    records.set(h.id, {
+      i,
+      h,
+      streak,
+      errors: (prev?.errors || 0) + Number(!h.ok),
+    });
+  }
+  const tags = (q) => [
+    q.concept?.tag || q.topic,
+    ...(q.objective === "—" ? [] : [q.division + ":" + q.objective]),
+  ];
+  for (const q of questions) {
+    const record = records.get(q.id);
+    if (record && !record.h.ok) tags(q).forEach((t) => weak.add(t));
+  }
+  const retry = [],
+    review = [],
+    related = [],
+    fresh = [];
+  for (const q of shuffled(questions)) {
+    const r = records.get(q.id);
+    if (!r) {
+      (tags(q).some((t) => weak.has(t)) ? related : fresh).push(q.id);
+      continue;
+    }
+    if (!r.h.ok) {
+      if (history.length - 1 - r.i >= 5 || now - r.h.time >= 600000)
+        retry.push(q.id);
+      continue;
+    }
+    const intervals = [1, 3, 7, 14, 30];
+    const delay = intervals[Math.min(4, r.streak - Number(r.errors > 0))];
+    if (today - Date.parse(r.h.day) >= delay * 86400000) review.push(q.id);
+  }
+  retry.sort(
+    (a, b) =>
+      records.get(b).errors - records.get(a).errors ||
+      records.get(a).i - records.get(b).i,
+  );
+  review.sort((a, b) => records.get(a).i - records.get(b).i);
+  const ids = [];
+  // Every ten slots: four missed, two due, two related, two other unseen.
+  const pattern = [
+    retry,
+    related,
+    fresh,
+    retry,
+    review,
+    retry,
+    related,
+    fresh,
+    retry,
+    review,
+  ];
+  const queues = [retry, review, related, fresh];
+  for (const list of queues) list.reverse();
+  while (queues.some((list) => list.length)) {
+    const preferred = pattern[ids.length % 10];
+    const fallback =
+      preferred === retry
+        ? [review, related, fresh]
+        : [related, fresh, review, retry];
+    ids.push(
+      (preferred.length
+        ? preferred
+        : fallback.find((list) => list.length)
+      ).pop(),
+    );
+  }
+  return ids;
+}
+function shuffled(input) {
+  const ids = [...input];
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [ids[j], ids[i]] = [ids[i], ids[j]];
+  }
+  return ids;
+}
+const inGroup = (q, k) =>
+  k === "mixed"
+    ? isQuiz(q) || q.kind === "pdf_item"
+    : k === "quiz"
+      ? isQuiz(q)
+      : q.kind === k;
+function dailySource() {
+  const value = localStorage.getItem(key + ":source");
+  return formats.some(([id]) => id === value) ? value : "mixed";
+}
+function sourceMenu() {
+  const source = dailySource(),
+    items = all();
+  const due = schedule(
+    items.filter((q) => inGroup(q, source)),
+    state.history,
+  ).length;
+  return `<section class="card pad sources">${select(
+    "source",
+    "Daily practice · 练习题源",
+    formats.map(([id, name]) => [
+      id,
+      name + " (" + items.filter((q) => inGroup(q, id)).length + ")",
+    ]),
+    source,
+  )}
+ <small>${due} ready · 错题优先，答对后间隔复习</small>
+ <details><summary>选题规则 · 共 ${items.length} 条资料</summary>
+ <p>混合题包括文字题和教材试题。配对题复用闪卡，成组练习可能与单题重叠。教材答案需核对原页。</p>
+ <p>错题隔 5 道其他题或 10 分钟后可重练。每 10 题优先给到期错题 4 个位置，不足时由其他题补位。答对后通常隔 3、7、14、30 天复习，错后首次答对隔天再练。按组开始时排题。</p></details></section>`;
+}
+
 const week = 604800000;
 function home() {
   const count = state.history.filter((h) => h.day === day()).length,
@@ -79,6 +200,7 @@ function home() {
  <div class="number">${count} <b>/ ${g}</b> <small>questions</small></div>
  ${bar(pct(count, g))}
  ${btn("daily", (count >= g ? "Keep practicing" : "Start practice") + icon("arrow"), "primary")}</section>
+ ${hasLibrary ? sourceMenu() : ""}
  <h2>Exam divisions</h2><div class="cards">${divs
    .map((d) => {
      const qs = all().filter((q) => q.division === d),
@@ -90,7 +212,7 @@ function home() {
      );
    })
    .join("")}</div>
- <h2>Quick practice</h2><div class="quick">${row("random", "shuffle", "Random practice", "10 mixed questions", "purple")}${row("mock", "clock", "Timed mock exam", "Choose a division", "orange")}</div>`;
+ <h2>Quick practice</h2><div class="quick">${row("random", "shuffle", "Random practice", "10 items · selected source", "purple")}${row("mock", "clock", "Timed mock exam", "Choose a division", "orange")}</div>`;
 }
 function resume() {
   const a = state.session;
@@ -104,6 +226,7 @@ function resume() {
     : "";
 }
 const formats = [
+  ["mixed", "Mixed · 文字题 + 教材试题"],
   ["quiz", "Choice questions"],
   ["image_flashcard", "Flashcards · self-check"],
   ["card_match", "Match source cards"],
@@ -138,7 +261,7 @@ function note(q) {
 function pool() {
   return all().filter(
     (q) =>
-      (format === "quiz" ? isQuiz(q) : q.kind === format) &&
+      inGroup(q, format) &&
       (!division || q.division === division || q.related?.includes(division)) &&
       q.objective.startsWith(section) &&
       (!obj || q.objective === obj) &&
@@ -148,7 +271,10 @@ function pool() {
 function practice() {
   const ss = division ? divisions[division].slice(1) : [];
   const os = section ? objectives[division][section - 1].split("|") : [];
-  const size = pool().length;
+  const size =
+    mode === "Practice"
+      ? schedule(pool(), state.history).length
+      : pool().length;
   return `<h1>Practice</h1>${resume()}<section class="card pad">
  ${hasLibrary ? select("format", "Practice type", formats, format) : ""}
  ${
@@ -165,13 +291,31 @@ function practice() {
  ${division && format === "quiz" ? select("section", "Section", [["", "All sections"], ...ss.map((x, i) => [String(i + 1), i + 1 + ". " + x])], section) : ""}
  ${section ? select("obj", "Objective", [["", "All objectives"], ...os.map((x, i) => [section + "." + (i + 1), section + "." + (i + 1) + " " + x])], obj) : ""}
  ${select("topic", "Knowledge topic", [["", "All topics"], ...topics().map((x) => [x, x])], topic)}
- <p>${size} available · Random order</p>
+ <p>${size} available · ${mode === "Practice" ? "Spaced practice" : "Random order"}</p>
  <label>Questions<input id="count" type="number" min="1" max="${size}" value="${Math.min(size, mode === "Practice" ? 10 : 30)}"></label>
  ${mode === "Practice" ? "" : `<label>Minutes<input type="number" min="1" max="600" id="minutes" value="45"></label><p>Short mock · Time continues while away. Results appear at the end.</p>`}
  ${btn("begin", "Start session", "primary", size ? "" : "disabled")}</section>`;
 }
 // Only link terms in untimed study prompts. Imported prompts remain plain text.
 const glossary = [
+  [
+    "plasticity index",
+    "塑性指数 PI",
+    "The width of the moisture range over which fine-grained soil can be molded without crumbling or flowing.",
+    "细粒土能捏成形并保持形状的含水率区间宽度。PI = 液限 − 塑限，数值越大，可塑区间越宽。",
+  ],
+  [
+    "liquid limit",
+    "液限 LL",
+    "Water content at the boundary between plastic and liquid behavior.",
+    "从可塑状态转向流动状态时的界限含水率，即可塑区间的上限。",
+  ],
+  [
+    "plastic limit",
+    "塑限 PL",
+    "Water content at the boundary between semisolid and plastic behavior.",
+    "从半固态转为可塑状态的界限含水率。再干一些，细土条搓揉时就容易碎裂。",
+  ],
   [
     "impervious area|impervious coverage",
     "不透水面积与不透水率",
@@ -284,6 +428,7 @@ function showTerm(index, label) {
 function feedback(q, h) {
   return `<div class="explain"><b class="${h.ok ? "good" : "bad"}">${h.ok ? "Correct" : "Incorrect"}</b>
  <p>${q.selfCheck ? "Target" : q.kind === "pdf_item" ? "Provisional key" : "Answer"} · ${q.answer.map((i) => esc(q.choices[i])).join(" + ")}</p>
+ ${q.concept ? `<section class="concept"><small>Key concept${state.settings.zh ? " · 知识点" : ""}</small><strong>${esc(q.concept.term)}</strong>${q.concept.en ? `<p>${esc(q.concept.en)}</p>` : ""}${state.settings.zh ? `<p lang="zh-Hans">${esc(q.concept.zh)}</p>` : ""}</section><b>${state.settings.zh ? "本题解法 · " : ""}Explanation</b><br>` : ""}
  ${esc(q.en)}${images(q.back)}<p>${btn("zh", state.settings.zh ? "隐藏中文" : "显示中文", "link")}</p>
  ${state.settings.zh ? `<p lang="zh-Hans">${esc(q.zh)}</p>` : ""}<small>${esc(q.reference)}</small></div>`;
 }
@@ -515,7 +660,9 @@ async function save(change, replacing = false) {
   change(next);
   await commit(next, replacing);
 }
-async function start(name, ids, n = ids.length, minutes = 0) {
+async function start(name, ids, n = ids.length, minutes = 0, ordered = false) {
+  if (!ids.length)
+    throw Error("暂无到期题目。可切换题源，或到 Review 手动重练。");
   if (
     state.session &&
     !confirm(
@@ -523,10 +670,7 @@ async function start(name, ids, n = ids.length, minutes = 0) {
     )
   )
     return;
-  for (let i = ids.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [ids[j], ids[i]] = [ids[i], ids[j]];
-  }
+  if (!ordered) ids = shuffled(ids);
   await save(
     (s) =>
       (s.session = {
@@ -579,14 +723,18 @@ async function action(k) {
   if (divs.includes(k)) return configure(k);
   if (k === "mock") return configure("", "Timed mock");
   if (k === "daily" || k === "random") {
+    const source = hasLibrary ? dailySource() : "quiz";
     const remaining =
       state.settings.goal - state.history.filter((h) => h.day === day()).length;
     return start(
       k === "daily" ? "Daily practice" : "Random practice",
-      all()
-        .filter(isQuiz)
-        .map((q) => q.id),
+      schedule(
+        all().filter((q) => inGroup(q, hasLibrary ? source : "quiz")),
+        state.history,
+      ),
       k === "daily" && remaining > 0 ? remaining : 10,
+      0,
+      true,
     );
   }
   if (k === "retry" || k === "saved")
@@ -602,9 +750,12 @@ async function action(k) {
       return;
     return start(
       (division || "Mixed") + " · " + mode,
-      pool().map((q) => q.id),
+      mode === "Practice"
+        ? schedule(pool(), state.history)
+        : pool().map((q) => q.id),
       +$("#count").value,
       Number($("#minutes")?.value || 0),
+      mode === "Practice",
     );
   }
   if (k.startsWith("mark:")) {
@@ -667,7 +818,7 @@ async function action(k) {
       });
       picks = [];
       render(!!a.end);
-      if (!a.end) $(".explain").scrollIntoView({ block: "nearest" });
+      if (!a.end) $(".explain").scrollIntoView({ block: "start" });
       return;
     }
     const j = Number(k.slice(5));
@@ -685,6 +836,12 @@ async function action(k) {
         questions: [
           {
             ...starter[2],
+            concept: {
+              term: "Example term",
+              zh: "用简体中文解释概念及常见误区。",
+              en: "Explain the idea in plain English.",
+              tag: "example-topic",
+            },
             id: "custom-001",
             prompt:
               "Replace this example before importing. " + starter[2].prompt,
@@ -704,6 +861,9 @@ async function action(k) {
 async function change(el) {
   const v = el.value;
   switch (el.id) {
+    case "source":
+      localStorage.setItem(key + ":source", v);
+      break;
     case "theme":
       await save((s) => (s.settings.theme = v));
       break;

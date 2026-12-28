@@ -683,3 +683,32 @@ button.term {
     padding-bottom: calc(18px + env(safe-area-inset-bottom));
   }
 }
+.sources label {
+  margin: 0 0 10px;
+}
+.sources summary {
+  padding: 12px 0 0;
+  color: var(--blue);
+  font-size: 14px;
+}
+.concept {
+  margin: 15px 0;
+  padding: 16px;
+  background: var(--soft);
+  border-radius: 14px;
+}
+.concept strong {
+  display: block;
+  font-size: 19px;
+  margin-top: 4px;
+}
+.concept p:last-child {
+  margin-bottom: 0;
+}
+.concept [lang="zh-Hans"],
+.explain [lang="zh-Hans"] {
+  line-height: 1.7;
+}
+.explain {
+  scroll-margin-top: 12px;
+}

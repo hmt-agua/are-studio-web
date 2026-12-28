@@ -1,4 +1,6 @@
-const hosted = document.documentElement.hasAttribute("data-library") && location.protocol !== "file:";
+const hosted =
+  document.documentElement.hasAttribute("data-library") &&
+  location.protocol !== "file:";
 const divisions = {
   PA: [
     "Programming & Analysis",
@@ -82,6 +84,16 @@ function bank(file, existing = []) {
   );
   const ids = new Set(existing.map((q) => q.id));
   for (const q of file.questions) {
+    if (q.concept !== undefined) {
+      const c = q.concept;
+      check(
+        c &&
+          string(c.term) &&
+          string(c.zh) &&
+          [c.en, c.tag].every((v) => v === undefined || string(v)),
+        "Invalid concept for " + q.id,
+      );
+    }
     if (file !== window.embeddedBank)
       check(
         !["kind", "front", "back", "tiles", "related", "selfCheck"].some((k) =>
