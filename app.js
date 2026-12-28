@@ -170,11 +170,122 @@ function practice() {
  ${mode === "Practice" ? "" : `<label>Minutes<input type="number" min="1" max="600" id="minutes" value="45"></label><p>Short mock · Time continues while away. Results appear at the end.</p>`}
  ${btn("begin", "Start session", "primary", size ? "" : "disabled")}</section>`;
 }
+// Only link terms in untimed study prompts. Imported prompts remain plain text.
+const glossary = [
+  [
+    "impervious area|impervious coverage",
+    "不透水面积与不透水率",
+    "Surfaces that prevent or greatly reduce water infiltration, such as roofs and conventional asphalt paving. Coverage is their combined area divided by site area.",
+    "屋顶、普通沥青路面等会阻止或显著减少雨水渗入土壤，通常会增加地表径流。不透水率 = 不透水面积 ÷ 地块总面积 × 100%。例如，1,000 平方米的地块上有 300 平方米屋顶和 100 平方米不重叠的硬化铺装，不透水率为 40%。透水铺装是否计入取决于当地法规。",
+  ],
+  [
+    "roof footprint",
+    "屋顶水平投影面积",
+    "The area covered by a roof when viewed from directly above. It differs from the surface area of a sloped roof.",
+    "从正上方看，屋顶在水平面上的投影面积。斜屋面的实际表面积通常更大。屋檐是否计入要查看当地规定。",
+  ],
+  [
+    "lot coverage",
+    "建筑覆盖率",
+    "The percentage of a lot occupied by building footprints as defined by local zoning.",
+    "建筑占地面积占地块总面积的百分比。露天停车场通常不计入建筑覆盖率，但不透水的停车场铺装通常计入不透水面积。",
+  ],
+  [
+    "FAR|floor area ratio",
+    "容积率",
+    "The sum of counted floor areas divided by the lot area. Check the zoning rules for exclusions.",
+    "计容总建筑面积除以地块面积。多层建筑要把各层计容面积相加，不能只看首层占地。",
+  ],
+  [
+    "parcel|lot area",
+    "地块与地块面积",
+    "A parcel is a defined tract of land. Its area is often the denominator for zoning ratios.",
+    "地块是有明确边界的一块土地。计算容积率或覆盖率时，通常用地块总面积作分母。",
+  ],
+  [
+    "paving",
+    "铺装",
+    "A constructed ground surface, such as asphalt, concrete or pavers. Permeability depends on the entire assembly.",
+    "铺在地面上的材料和构造。普通混凝土路面通常不透水，透水砖配合透水基层则可让雨水下渗。",
+  ],
+  [
+    "runoff",
+    "地表径流",
+    "Water flowing over land rather than soaking into the ground.",
+    "降水中沿地表流走的部分。暴雨强度、土壤渗透性和地面覆盖都会影响径流量。",
+  ],
+  [
+    "slope|grade",
+    "坡度",
+    "For a uniform incline, percent slope equals vertical change divided by horizontal run times 100.",
+    "坡度百分比 = 高差 ÷ 水平距离 × 100%。分母用水平距离，不用斜面长度。",
+  ],
+  [
+    "tributary area",
+    "从属面积",
+    "The area contributing load to a particular structural element.",
+    "将荷载传给某个结构构件的区域。均布面荷载乘以从属面积可估算该构件承担的荷载。",
+  ],
+  [
+    "thermal bridging|thermal bridge",
+    "热桥",
+    "A relatively conductive path through the building envelope that increases heat transfer.",
+    "围护结构中传热较快的局部通道，例如穿过保温层的金属构件。连续保温可以减轻热桥效应。",
+  ],
+  [
+    "VAV",
+    "变风量系统",
+    "A variable air volume system regulates the airflow supplied to a zone as its load changes.",
+    "变风量系统根据区域负荷调节送风量。不同区域的末端装置可以分别控制风量。",
+  ],
+  [
+    "occupant load",
+    "设计人数",
+    "The number of people used to size egress and other life safety provisions.",
+    "用于确定疏散能力等要求的人数。按面积估算时，要先确认规范要求使用净面积还是总面积。",
+  ],
+];
+const terms = new Map(
+  glossary.flatMap(([names], index) =>
+    names.split("|").map((name) => [name.toLowerCase(), index]),
+  ),
+);
+const termPattern = new RegExp(
+  "\\b(" + [...terms.keys()].join("|") + ")\\b",
+  "gi",
+);
+function studyPrompt(text) {
+  return text
+    .split(termPattern)
+    .map((word, i) =>
+      i % 2
+        ? btn("term:" + terms.get(word.toLowerCase()), esc(word), "term")
+        : esc(word),
+    )
+    .join("");
+}
+function showTerm(index, label) {
+  const [, zh, en, detail] = glossary[index];
+  const panel = document.createElement("dialog");
+  panel.className = "definition";
+  panel.setAttribute("aria-labelledby", "term-title");
+  panel.innerHTML = `<form method="dialog"><button aria-label="Close">×</button></form>
+ <small>Knowledge · ARE Studio</small><h2 id="term-title">${esc(label)}</h2>
+ <p>${esc(en)}</p>${state.settings.zh ? `<section lang="zh-Hans"><strong>${zh}</strong><p>${detail}</p></section>` : ""}`;
+  document.body.append(panel);
+  panel.onclose = () => panel.remove();
+  panel.onclick = (e) => {
+    if (e.target === panel && e.clientY < panel.getBoundingClientRect().top)
+      panel.close();
+  };
+  panel.showModal();
+}
+
 function feedback(q, h) {
   return `<div class="explain"><b class="${h.ok ? "good" : "bad"}">${h.ok ? "Correct" : "Incorrect"}</b>
  <p>${q.selfCheck ? "Target" : q.kind === "pdf_item" ? "Provisional key" : "Answer"} · ${q.answer.map((i) => esc(q.choices[i])).join(" + ")}</p>
- ${esc(q.en)}${images(q.back)}<p>${btn("zh", state.settings.zh ? "Hide 中文" : "Show 中文", "link")}</p>
- ${state.settings.zh ? `<p lang="zh-Hant">${esc(q.zh)}</p>` : ""}<small>${esc(q.reference)}</small></div>`;
+ ${esc(q.en)}${images(q.back)}<p>${btn("zh", state.settings.zh ? "隐藏中文" : "显示中文", "link")}</p>
+ ${state.settings.zh ? `<p lang="zh-Hans">${esc(q.zh)}</p>` : ""}<small>${esc(q.reference)}</small></div>`;
 }
 function mark(id) {
   return btn(
@@ -261,7 +372,7 @@ function study() {
     multi = q.answer.length > 1;
   return `<div class="flex"><b>${esc(a.name)} · ${i + 1}/${a.ids.length}</b>${a.end ? '<b id="timer"></b>' : ""}${mark(q.id)}</div>${bar(pct(i + 1, a.ids.length))}
  <section class="card pad"><small>${q.division} · ${q.objective === "—" ? "Source study" : q.objective + " " + objective(q.division, q.objective)} · ${esc(q.topic)}</small>
- <h2>${esc(q.prompt)}</h2>${note(q) ? `<p>${note(q)}</p>` : ""}${images(q.front)}
+ <h2>${a.end ? esc(q.prompt) : studyPrompt(q.prompt)}</h2>${note(q) ? `<p>${note(q)}</p>` : ""}${images(q.front)}
  ${q.selfCheck && !h ? `<details><summary>Reveal solution & rate yourself</summary>${images(q.back)}` : ""}
  <p>${q.selfCheck ? "Self-assessment" : multi ? "Select all that apply" : "Select one answer"}</p>
  ${q.choices
@@ -301,7 +412,7 @@ function settings() {
    ],
    s.theme,
  )}
- ${btn("goal", "Daily goal · " + s.goal, "link")} ${btn("zh", "繁體中文 · " + (s.zh ? "On" : "Off"), "link")}</section>
+ ${btn("goal", "Daily goal · " + s.goal, "link")} ${btn("zh", "简体中文 · " + (s.zh ? "On" : "Off"), "link")}</section>
  <h2>Data protection</h2><section class="card pad">
  <b>${window.encryptedLibrary ? "Encrypted library · Images available offline once cached" : hosted ? "Online access required" : offline ? "Offline files ready" : "Offline cache not confirmed"}</b><p>Last export requested · ${state.exported ? new Date(state.exported).toLocaleString() : "Never"}</p>
  <p>Save a copy to Files weekly. Clearing browser data removes local records and snapshots.</p>
@@ -656,6 +767,8 @@ async function run(fn) {
 }
 document.onclick = (e) => {
   const b = e.target.closest("[data-do]");
+  if (b?.dataset.do.startsWith("term:"))
+    return showTerm(Number(b.dataset.do.slice(5)), b.textContent);
   if (b) run(() => action(b.dataset.do));
 };
 document.onchange = (e) => run(() => change(e.target));

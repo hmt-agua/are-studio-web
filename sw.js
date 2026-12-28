@@ -1,5 +1,5 @@
 const prefix = "studio:" + self.registration.scope,
-  cache = prefix + "1dfc15b76a1339efc8d5671e";
+  cache = prefix + "64b7adcaf598e57915f25f16";
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches
@@ -24,7 +24,20 @@ self.addEventListener("activate", (e) =>
   e.waitUntil(
     (async () => {
       for (const k of await caches.keys())
-        if (k.startsWith(prefix) && k !== cache) await caches.delete(k);
+        if (k.startsWith(prefix) && k !== cache) {
+          const previous = await caches.open(k);
+          const next = await caches.open(cache);
+          // Content-addressed images are unchanged on text-only updates.
+          for (const req of await previous.keys()) {
+            if (!/\/[a-f0-9]{24}\.bin$/.test(req.url)) continue;
+            try {
+              await next.put(req, await previous.match(req));
+            } catch {
+              // Storage pressure: fetch the image again on demand.
+            }
+          }
+          await caches.delete(k);
+        }
       await clients.claim();
     })(),
   ),

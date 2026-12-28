@@ -635,3 +635,51 @@ button[aria-label="Toggle bookmark"] {
   flex: 1;
   min-width: 0;
 }
+button.term {
+  display: inline;
+  font: inherit;
+  letter-spacing: inherit;
+  min-height: 0;
+  text-align: inherit;
+  color: inherit;
+  text-decoration: underline dotted var(--blue);
+  text-underline-offset: 0.18em;
+}
+.definition {
+  width: min(100%, 540px);
+  max-width: 100%;
+  max-height: 75dvh;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: 24px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.definition::backdrop {
+  background: #10182b70;
+}
+.definition form {
+  float: right;
+}
+.definition button {
+  width: 44px;
+  font-size: 26px;
+}
+.definition h2 {
+  margin: 10px 0;
+}
+.definition p {
+  color: inherit;
+  line-height: 1.65;
+}
+.definition section {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+@media (max-width: 680px) {
+  .definition {
+    margin: auto auto 0;
+    border-radius: 22px 22px 0 0;
+    padding-bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+}
