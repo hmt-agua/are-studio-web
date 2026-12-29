@@ -48,13 +48,16 @@ const pct = (n, m) => (m ? Math.round((100 * n) / m) : 0);
 const bar = (n) =>
   `<div class="bar"><div style="width:${Math.min(100, n)}%"></div></div>`;
 const all = () => [...starter, ...state.custom];
-const topics = () => [...new Set(all().map((q) => q.topic))].sort();
-const byId = () => new Map(all().map((q) => [q.id, q]));
+const records = () => [...all(), ...archive];
+const topics = () => [...new Set(records().map((q) => q.topic))].sort();
+const byId = () => new Map(records().map((q) => [q.id, q]));
 function latest() {
   return new Map(state.history.map((h) => [h.id, h]));
 }
 const missed = () =>
-  [...latest().values()].filter((h) => !h.ok).map((h) => h.id);
+  [...latest().values()]
+    .filter((h) => !h.ok && !archivedIds.has(h.id))
+    .map((h) => h.id);
 const divs = Object.keys(divisions);
 let page = "Home",
   division = "",
@@ -91,6 +94,12 @@ function schedule(questions, history, now = Date.now()) {
     const record = records.get(q.id);
     if (record && !record.h.ok) tags(q).forEach((t) => weak.add(t));
   }
+  // Prioritize a replacement for a missed scan once, without copying its score.
+  const followUp = new Set();
+  for (const [oldId, id] of replacements) {
+    if (records.get(oldId)?.h.ok === false && !records.has(id))
+      followUp.add(id);
+  }
   const retry = [],
     review = [],
     related = [],
@@ -98,7 +107,8 @@ function schedule(questions, history, now = Date.now()) {
   for (const q of shuffled(questions)) {
     const r = records.get(q.id);
     if (!r) {
-      (tags(q).some((t) => weak.has(t)) ? related : fresh).push(q.id);
+      if (followUp.has(q.id)) review.push(q.id);
+      else (tags(q).some((t) => weak.has(t)) ? related : fresh).push(q.id);
       continue;
     }
     if (!r.h.ok) {
@@ -115,7 +125,9 @@ function schedule(questions, history, now = Date.now()) {
       records.get(b).errors - records.get(a).errors ||
       records.get(a).i - records.get(b).i,
   );
-  review.sort((a, b) => records.get(a).i - records.get(b).i);
+  review.sort(
+    (a, b) => (records.get(a)?.i ?? Infinity) - (records.get(b)?.i ?? Infinity),
+  );
   const ids = [];
   // Every ten slots: four missed, two due, two related, two other unseen.
   const pattern = [
@@ -157,17 +169,24 @@ function shuffled(input) {
 }
 const isAdapted = (q) =>
   isQuiz(q) && /^FC-(PA|PPD|PDD)-[0-9]{4}-Q[0-9]+$/.test(q.id);
+const cleanBank = !!window.embeddedBank?.archive;
 const inGroup = (q, k) =>
-  k === "adapted"
-    ? isAdapted(q)
-    : k === "mixed"
-      ? isQuiz(q) || q.kind === "pdf_item"
-      : k === "quiz"
-        ? isQuiz(q)
-        : q.kind === k;
+  k === "converted"
+    ? /^BP-(PA|PPD|PDD)-\d{4}-Q\d+$/.test(q.id)
+    : k === "adapted"
+      ? isAdapted(q)
+      : k === "mixed"
+        ? isQuiz(q) || q.kind === "pdf_item"
+        : k === "quiz"
+          ? isQuiz(q)
+          : q.kind === k;
 function dailySource() {
   const value = localStorage.getItem(key + ":source");
-  return formats.some(([id]) => id === value) ? value : "mixed";
+  return dailyFormats.some(([id]) => id === value)
+    ? value
+    : cleanBank
+      ? "quiz"
+      : "mixed";
 }
 function sourceMenu() {
   const source = dailySource(),
@@ -179,7 +198,7 @@ function sourceMenu() {
   return `<section class="card pad sources">${select(
     "source",
     "Daily practice · 练习题源",
-    formats.map(([id, name]) => [
+    dailyFormats.map(([id, name]) => [
       id,
       name + " (" + items.filter((q) => inGroup(q, id)).length + ")",
     ]),
@@ -187,7 +206,7 @@ function sourceMenu() {
   )}
  <small>${due} ready · 错题优先，答对后间隔复习</small>
  <details><summary>选题规则 · 共 ${items.length} 条资料</summary>
- <p>混合题包括全部文字题和教材试题。闪卡改编题已计入文字题。配对题复用闪卡，成组练习可能与单题重叠。教材答案需核对原页。</p>
+ <p>${cleanBank ? "755 built-in questions plus your imports. Both collections are included in All questions. Archived results stay in Progress." : "Mixed includes text questions and provisional exam items."}</p>
  <p>错题隔 5 道其他题或 10 分钟后可重练。每 10 题优先给到期错题 4 个位置，不足时由其他题补位。答对后通常隔 3、7、14、30 天复习，错后首次答对隔天再练。按组开始时排题。</p></details></section>`;
 }
 
@@ -197,7 +216,7 @@ function home() {
     g = state.settings.goal,
     seen = latest();
   return `<small class="date">${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</small>
- ${hasLibrary ? "<small>ARE Studio V2.1 · Private study</small>" : ""}<h1>Study dashboard</h1>
+ ${hasLibrary ? "<small>ARE Studio · Private study</small>" : ""}<h1>Study dashboard</h1>
  ${Date.now() - (state.exported || state.since) >= week ? row("Settings", "clock", "Weekly backup due", "Save a copy outside this browser") : ""}
  ${resume()}
  <section class="hero"><div class="goal">Daily goal ${btn("goal", icon("edit"), "", 'aria-label="Edit daily goal"')}</div>
@@ -229,19 +248,36 @@ function resume() {
       )
     : "";
 }
-const formats = [
-  ["mixed", "Mixed · 文字题 + 教材试题"],
-  ["quiz", "All text · 全部文字题"],
-  ["adapted", "Flashcard quiz · 闪卡改编题"],
-  ["image_flashcard", "Flashcards · self-check"],
-  ["card_match", "Match source cards"],
-  ["pdf_item", "2016 exam · provisional keys"],
-  ["pdf_practice_set", "2016 practice sets · self-check"],
-];
+const formats = cleanBank
+  ? [
+      ["quiz", "All questions"],
+      ["adapted", "Flashcard questions"],
+      ["converted", "Rewritten exam questions"],
+      ["pdf_practice_set", "Archive · chapter sets"],
+      ["image_flashcard", "Archive · flashcards"],
+      ["card_match", "Archive · card matching"],
+    ]
+  : [
+      ["mixed", "Mixed · 文字题 + 教材试题"],
+      ["quiz", "All text · 全部文字题"],
+      ["adapted", "Flashcard quiz · 闪卡改编题"],
+      ["image_flashcard", "Flashcards · self-check"],
+      ["card_match", "Match source cards"],
+      ["pdf_item", "2016 exam · provisional keys"],
+      ["pdf_practice_set", "2016 practice sets · self-check"],
+    ];
+const dailyFormats = cleanBank ? formats.slice(0, 3) : formats;
 let format = "quiz";
-const hasLibrary = window.embeddedBank?.questions?.some((q) => q.kind);
+const hasLibrary =
+  cleanBank || window.embeddedBank?.questions?.some((q) => q.kind);
 const isQuiz = (q) =>
   !q.kind || ["single_choice", "multiple_select"].includes(q.kind);
+function front(q) {
+  const svg = window.embeddedBank?.figures?.[q.id];
+  return svg
+    ? `<img class="source" alt="Question diagram" src="data:image/svg+xml;base64,${esc(svg)}">`
+    : images(q.front);
+}
 function images(paths = []) {
   return paths
     .map(
@@ -264,7 +300,9 @@ function note(q) {
   return "";
 }
 function pool(ignoreTopic = false) {
-  return all().filter(
+  return (
+    cleanBank && !dailyFormats.some(([id]) => id === format) ? archive : all()
+  ).filter(
     (q) =>
       inGroup(q, format) &&
       (!division || q.division === division || q.related?.includes(division)) &&
@@ -283,7 +321,7 @@ function practice() {
   return `<h1>Practice</h1>${resume()}<section class="card pad">
  ${hasLibrary ? select("format", "Practice type", formats, format) : ""}
  ${
-   !["quiz", "adapted"].includes(format)
+   !["quiz", "adapted", "converted"].includes(format)
      ? "<p>Source materials · Practice only. Results include self-ratings and provisional keys.</p>"
      : select(
          "mode",
@@ -293,7 +331,7 @@ function practice() {
        )
  }
  ${select("division", "Division", [["", "All divisions"], ...divs.map((x) => [x, x + " · " + divisions[x][0]])], division)}
- ${division && ["quiz", "adapted"].includes(format) ? select("section", "Section", [["", "All sections"], ...ss.map((x, i) => [String(i + 1), i + 1 + ". " + x])], section) : ""}
+ ${division && ["quiz", "adapted", "converted"].includes(format) ? select("section", "Section", [["", "All sections"], ...ss.map((x, i) => [String(i + 1), i + 1 + ". " + x])], section) : ""}
  ${section ? select("obj", "Objective", [["", "All objectives"], ...os.map((x, i) => [section + "." + (i + 1), section + "." + (i + 1) + " " + x])], obj) : ""}
  ${select("topic", "Knowledge topic", [["", "All topics"], ...[...new Set(pool(true).map((q) => q.topic))].sort().map((x) => [x, x])], topic)}
  <p>${size} available · ${mode === "Practice" ? "Spaced practice" : "Random order"}</p>
@@ -495,6 +533,7 @@ function feedback(q, h) {
   </div>`;
 }
 function mark(id) {
+  id = replacements.get(id) ?? id;
   return btn(
     "mark:" + id,
     icon("Review"),
@@ -514,15 +553,26 @@ function review() {
     [
       ["Incorrect answers", wrong, "wrong"],
       ["Bookmarks", saved, "Review"],
+      ...(cleanBank
+        ? [
+            [
+              "Archived mistakes",
+              [...recent.values()]
+                .filter((h) => !h.ok && archivedIds.has(h.id))
+                .map((h) => h.id),
+              "archive",
+            ],
+          ]
+        : []),
     ]
       .map(
         ([title, ids, k]) => `
- <h2>${title} · ${ids.length}</h2>${ids.length ? btn(k === "wrong" ? "retry" : "saved", "Practice set", "primary") : "<p>Nothing here yet.</p>"}
+ <h2>${title} · ${ids.length}</h2>${k === "archive" ? "<p>Past attempts only · excluded from practice scores for new questions.</p>" : ids.length ? btn(k === "wrong" ? "retry" : "saved", "Practice set", "primary") : "<p>Nothing here yet.</p>"}
  ${ids
    .map((id) => {
      const q = map.get(id),
        h = recent.get(id);
-     return `<details class="card pad"><summary>${esc(q.prompt)}</summary>${mark(id)}${images(q.front)}${h ? "Your latest answer · " + h.picks.map((i) => esc(q.choices[i])).join(", ") + feedback(q, h) : ""}</details>`;
+     return `<details class="card pad"><summary>${esc(q.prompt)}</summary>${mark(id)}${front(q)}${h ? "Your latest answer · " + h.picks.map((i) => esc(q.choices[i])).join(", ") + feedback(q, h) : ""}</details>`;
    })
    .join("")}`,
       )
@@ -569,7 +619,7 @@ function study() {
       rows
         .map((h) => {
           const q = map.get(h.id);
-          return `<details class="card pad"><summary>${h.ok ? "✓" : "×"} · ${esc(q.prompt)}</summary>${mark(q.id)}${images(q.front)}Your answer · ${h.picks.map((j) => esc(q.choices[j])).join(", ")}${feedback(q, h)}</details>`;
+          return `<details class="card pad"><summary>${h.ok ? "✓" : "×"} · ${esc(q.prompt)}</summary>${mark(q.id)}${front(q)}Your answer · ${h.picks.map((j) => esc(q.choices[j])).join(", ")}${feedback(q, h)}</details>`;
         })
         .join("")
     );
@@ -579,7 +629,7 @@ function study() {
     multi = q.answer.length > 1;
   return `<div class="flex"><b>${esc(a.name)} · ${i + 1}/${a.ids.length}</b>${a.end ? '<b id="timer"></b>' : ""}${mark(q.id)}</div>${bar(pct(i + 1, a.ids.length))}
  <section class="card pad"><small>${q.division} · ${q.objective === "—" ? "Source study" : q.objective + " " + objective(q.division, q.objective)} · ${esc(q.topic)}</small>
- <h2>${a.end ? esc(q.prompt) : studyPrompt(q.prompt)}</h2>${note(q) ? `<p>${note(q)}</p>` : ""}${images(q.front)}
+ <h2>${a.end ? esc(q.prompt) : studyPrompt(q.prompt)}</h2>${note(q) ? `<p>${note(q)}</p>` : ""}${front(q)}
  ${q.selfCheck && !h ? `<details><summary>Reveal solution & rate yourself</summary>${images(q.back)}` : ""}
  <p>${q.selfCheck ? "Self-assessment" : multi ? "Select all that apply" : "Select one answer"}</p>
  ${q.choices
@@ -681,11 +731,18 @@ async function snapshots() {
       "<h3>Local recovery</h3>" +
       keys
         .reverse()
-        .filter((k) => k === "previous" || k.startsWith("daily:"))
+        .filter(
+          (k) =>
+            k === "before-clean" || k === "previous" || k.startsWith("daily:"),
+        )
         .map((k) =>
           btn(
             "recover:" + k,
-            k === "previous" ? "Before last restore" : k.slice(6),
+            k === "before-clean"
+              ? "Before Clean 755"
+              : k === "previous"
+                ? "Before last restore"
+                : k.slice(6),
             "link",
           ),
         )
@@ -738,6 +795,7 @@ async function start(name, ids, n = ids.length, minutes = 0, ordered = false) {
       (s.session = {
         name,
         ids: ids.slice(0, n),
+        archiveStudy: ids.some((id) => archivedIds.has(id)),
         start: s.history.length,
         feedback: false,
         end: minutes ? Date.now() + minutes * 60000 : 0,
@@ -976,7 +1034,7 @@ async function change(el) {
       if (!f) return;
       const data = JSON.parse(await f.text());
       if (el.id === "restore") return restore(data);
-      const qs = bank(data, all());
+      const qs = bank(data, records());
       if (!confirm("Add " + qs.length + " questions to this profile?")) return;
       await save((s) => (s.custom = s.custom.concat(qs)));
       break;
@@ -1026,6 +1084,13 @@ async function boot() {
     window.embeddedBank ||
       (await (await fetch("./data/questions.json")).json()),
   );
+  if (cleanBank) {
+    const data = window.embeddedBank;
+    archive = data.archive;
+    bank({ version: 1, questions: archive }, starter);
+    archivedIds = new Set(archive.map((q) => q.id));
+    replacements = new Map(Object.entries(data.replacements));
+  }
   await openStore(profile);
   render();
   if (!hosted && "serviceWorker" in navigator && !window.embeddedBank) {

@@ -77,6 +77,10 @@ function correct(q, a) {
   return a.length === q.answer.length && a.every((i) => q.answer.includes(i));
 }
 function bank(file, existing = []) {
+  const embedded =
+    file === window.embeddedBank ||
+    (file.questions === window.embeddedBank?.archive &&
+      Array.isArray(file.questions));
   check(
     file.version === 1 &&
       Array.isArray(file.questions) &&
@@ -94,7 +98,7 @@ function bank(file, existing = []) {
         "Invalid concept for " + q.id,
       );
     }
-    if (file !== window.embeddedBank)
+    if (!embedded)
       check(
         !["kind", "front", "back", "tiles", "related", "selfCheck"].some((k) =>
           Object.hasOwn(q, k),
@@ -111,7 +115,7 @@ function bank(file, existing = []) {
     );
     check(
       Object.hasOwn(divisions, q.division) &&
-        ((file === window.embeddedBank && q.objective === "—") ||
+        ((embedded && q.objective === "—") ||
           (/^[1-5]\.[1-7]$/.test(q.objective) &&
             objective(q.division, q.objective))) &&
         typeof q.reference === "string",
@@ -151,7 +155,7 @@ function migrate(raw) {
 // Retain distinct local edits and remap every reference on the cloned state.
 function reconcileImports(s) {
   bank({ version: 1, questions: s.custom });
-  const built = new Map(starter.map((q) => [q.id, q]));
+  const built = new Map([...starter, ...archive].map((q) => [q.id, q]));
   const used = new Set([...built.keys(), ...s.custom.map((q) => q.id)]);
   const remap = new Map();
   s.custom = s.custom.filter((q) => {
@@ -192,7 +196,9 @@ function validate(raw) {
       (s.exported === 0 || validTime(s.exported)),
   );
   if (s.custom.length) reconcileImports(s);
-  const map = new Map([...starter, ...s.custom].map((q) => [q.id, q]));
+  const map = new Map(
+    [...starter, ...archive, ...s.custom].map((q) => [q.id, q]),
+  );
   const { theme, goal, zh } = s.settings;
   check(
     ["auto", "light", "dark"].includes(theme) &&
@@ -235,8 +241,28 @@ function validate(raw) {
         (!a.feedback || (rows.length > 0 && !a.end)),
     );
   }
+  // Only migrate validated clones. Preserve the answered prefix for session results.
+  if (archive.length) {
+    s.bookmarks = [
+      ...new Set(s.bookmarks.map((id) => replacements.get(id) ?? id)),
+    ];
+    if (a) {
+      const answered = s.history.length - a.start;
+      a.ids = a.ids.filter(
+        (id, i) =>
+          i < answered ||
+          !archivedIds.has(id) ||
+          (a.archiveStudy === true && !replacements.has(id)),
+      );
+      if (!a.ids.length) s.session = null;
+    }
+  }
   return s;
 }
+// Historical keys remain available for backup validation, never for new scoring.
+let archive = [],
+  archivedIds = new Set(),
+  replacements = new Map();
 let db,
   revision = 0,
   state,
@@ -297,10 +323,15 @@ async function commit(next, replacing = false, install = false) {
       keys.result
         .filter((k) => k.startsWith("daily:") && k.slice(6) < day(+cutoff))
         .forEach((k) => store.delete(k));
+    if (install && archive.length && r.result && !r.result.cleanBank)
+      store.put(r.result.data, "before-clean");
     if (install && !hosted) store.put(starter, "starter");
     if (replacing) store.put(state, "previous");
     store.put(next, "daily:" + today);
-    store.put({ revision: revision + 1, data: next }, "current");
+    store.put(
+      { revision: revision + 1, data: next, cleanBank: !!archive.length },
+      "current",
+    );
   };
   await done;
   revision++;
