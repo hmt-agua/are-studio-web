@@ -155,12 +155,16 @@ function shuffled(input) {
   }
   return ids;
 }
+const isAdapted = (q) =>
+  isQuiz(q) && /^FC-(PA|PPD|PDD)-[0-9]{4}-Q[0-9]+$/.test(q.id);
 const inGroup = (q, k) =>
-  k === "mixed"
-    ? isQuiz(q) || q.kind === "pdf_item"
-    : k === "quiz"
-      ? isQuiz(q)
-      : q.kind === k;
+  k === "adapted"
+    ? isAdapted(q)
+    : k === "mixed"
+      ? isQuiz(q) || q.kind === "pdf_item"
+      : k === "quiz"
+        ? isQuiz(q)
+        : q.kind === k;
 function dailySource() {
   const value = localStorage.getItem(key + ":source");
   return formats.some(([id]) => id === value) ? value : "mixed";
@@ -183,7 +187,7 @@ function sourceMenu() {
   )}
  <small>${due} ready · 错题优先，答对后间隔复习</small>
  <details><summary>选题规则 · 共 ${items.length} 条资料</summary>
- <p>混合题包括文字题和教材试题。配对题复用闪卡，成组练习可能与单题重叠。教材答案需核对原页。</p>
+ <p>混合题包括全部文字题和教材试题。闪卡改编题已计入文字题。配对题复用闪卡，成组练习可能与单题重叠。教材答案需核对原页。</p>
  <p>错题隔 5 道其他题或 10 分钟后可重练。每 10 题优先给到期错题 4 个位置，不足时由其他题补位。答对后通常隔 3、7、14、30 天复习，错后首次答对隔天再练。按组开始时排题。</p></details></section>`;
 }
 
@@ -193,7 +197,7 @@ function home() {
     g = state.settings.goal,
     seen = latest();
   return `<small class="date">${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</small>
- ${hasLibrary ? "<small>ARE Studio V2 · Private study</small>" : ""}<h1>Study dashboard</h1>
+ ${hasLibrary ? "<small>ARE Studio V2.1 · Private study</small>" : ""}<h1>Study dashboard</h1>
  ${Date.now() - (state.exported || state.since) >= week ? row("Settings", "clock", "Weekly backup due", "Save a copy outside this browser") : ""}
  ${resume()}
  <section class="hero"><div class="goal">Daily goal ${btn("goal", icon("edit"), "", 'aria-label="Edit daily goal"')}</div>
@@ -227,7 +231,8 @@ function resume() {
 }
 const formats = [
   ["mixed", "Mixed · 文字题 + 教材试题"],
-  ["quiz", "Choice questions"],
+  ["quiz", "All text · 全部文字题"],
+  ["adapted", "Flashcard quiz · 闪卡改编题"],
   ["image_flashcard", "Flashcards · self-check"],
   ["card_match", "Match source cards"],
   ["pdf_item", "2016 exam · provisional keys"],
@@ -258,14 +263,14 @@ function note(q) {
   if (q.kind === "card_match") return "Match the image to its source card.";
   return "";
 }
-function pool() {
+function pool(ignoreTopic = false) {
   return all().filter(
     (q) =>
       inGroup(q, format) &&
       (!division || q.division === division || q.related?.includes(division)) &&
       q.objective.startsWith(section) &&
       (!obj || q.objective === obj) &&
-      (!topic || q.topic === topic),
+      (ignoreTopic || !topic || q.topic === topic),
   );
 }
 function practice() {
@@ -278,7 +283,7 @@ function practice() {
   return `<h1>Practice</h1>${resume()}<section class="card pad">
  ${hasLibrary ? select("format", "Practice type", formats, format) : ""}
  ${
-   format !== "quiz"
+   !["quiz", "adapted"].includes(format)
      ? "<p>Source materials · Practice only. Results include self-ratings and provisional keys.</p>"
      : select(
          "mode",
@@ -288,9 +293,9 @@ function practice() {
        )
  }
  ${select("division", "Division", [["", "All divisions"], ...divs.map((x) => [x, x + " · " + divisions[x][0]])], division)}
- ${division && format === "quiz" ? select("section", "Section", [["", "All sections"], ...ss.map((x, i) => [String(i + 1), i + 1 + ". " + x])], section) : ""}
+ ${division && ["quiz", "adapted"].includes(format) ? select("section", "Section", [["", "All sections"], ...ss.map((x, i) => [String(i + 1), i + 1 + ". " + x])], section) : ""}
  ${section ? select("obj", "Objective", [["", "All objectives"], ...os.map((x, i) => [section + "." + (i + 1), section + "." + (i + 1) + " " + x])], obj) : ""}
- ${select("topic", "Knowledge topic", [["", "All topics"], ...topics().map((x) => [x, x])], topic)}
+ ${select("topic", "Knowledge topic", [["", "All topics"], ...[...new Set(pool(true).map((q) => q.topic))].sort().map((x) => [x, x])], topic)}
  <p>${size} available · ${mode === "Practice" ? "Spaced practice" : "Random order"}</p>
  <label>Questions<input id="count" type="number" min="1" max="${size}" value="${Math.min(size, mode === "Practice" ? 10 : 30)}"></label>
  ${mode === "Practice" ? "" : `<label>Minutes<input type="number" min="1" max="600" id="minutes" value="45"></label><p>Short mock · Time continues while away. Results appear at the end.</p>`}
@@ -567,7 +572,7 @@ function settings() {
  <h2>Question bank</h2><section class="card pad">${starter.length} built in · ${state.custom.length} imported
  <p>${btn("template", "Download JSON template", "link")}</p>
  <label>Add questions<input type="file" id="import" accept=".json,application/json"></label>
- </section><p>ARE Studio ${hasLibrary ? "V2" : "V1"} · Objectives mapped to the <a href="https://www.ncarb.org/sites/default/files/ARE5-Guidelines.pdf" rel="noreferrer" target="_blank">NCARB ARE 5.0 Guidelines</a> (October 2026).</p>`;
+ </section><p>ARE Studio ${hasLibrary ? "V2.1" : "V1"} · Objectives mapped to the <a href="https://www.ncarb.org/sites/default/files/ARE5-Guidelines.pdf" rel="noreferrer" target="_blank">NCARB ARE 5.0 Guidelines</a> (October 2026).</p>`;
 }
 const tabs = {
   Home: home,
@@ -876,14 +881,17 @@ async function change(el) {
       mode = v;
       break;
     case "division":
+      topic = "";
       division = v;
       section = obj = "";
       break;
     case "section":
+      topic = "";
       section = v;
       obj = "";
       break;
     case "obj":
+      topic = "";
       obj = v;
       break;
     case "topic":

@@ -147,6 +147,39 @@ function migrate(raw) {
   check(s.version === 1, "Unsupported data version. Keep your original file.");
   return s;
 }
+// A question imported before publication may now be in the built-in bank.
+// Retain distinct local edits and remap every reference on the cloned state.
+function reconcileImports(s) {
+  bank({ version: 1, questions: s.custom });
+  const built = new Map(starter.map((q) => [q.id, q]));
+  const used = new Set([...built.keys(), ...s.custom.map((q) => q.id)]);
+  const remap = new Map();
+  s.custom = s.custom.filter((q) => {
+    const published = built.get(q.id);
+    if (!published) return true;
+    if (
+      Object.keys(q).every(
+        (k) => JSON.stringify(q[k]) === JSON.stringify(published[k]),
+      )
+    )
+      return false;
+    let id,
+      i = 1;
+    do {
+      id = "local-" + i++ + "-" + q.id.slice(0, 60);
+    } while (used.has(id));
+    used.add(id);
+    remap.set(q.id, id);
+    q.id = id;
+    return true;
+  });
+  if (remap.size) {
+    const resolve = (id) => remap.get(id) ?? id;
+    s.bookmarks = s.bookmarks.map(resolve);
+    for (const h of s.history) h.id = resolve(h.id);
+    if (s.session) s.session.ids = s.session.ids.map(resolve);
+  }
+}
 function validate(raw) {
   check(raw && Object.keys(raw).every((k) => Object.hasOwn(defaults(), k)));
   const s = migrate(raw);
@@ -158,7 +191,7 @@ function validate(raw) {
       validTime(s.since) &&
       (s.exported === 0 || validTime(s.exported)),
   );
-  if (s.custom.length) bank({ version: 1, questions: s.custom }, starter);
+  if (s.custom.length) reconcileImports(s);
   const map = new Map([...starter, ...s.custom].map((q) => [q.id, q]));
   const { theme, goal, zh } = s.settings;
   check(
