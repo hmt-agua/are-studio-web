@@ -712,3 +712,70 @@ button.term {
 .explain {
   scroll-margin-top: 12px;
 }
+.language-switch {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  background: var(--bg);
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  margin-bottom: 18px;
+}
+.language-switch button {
+  flex: 1;
+  min-height: 44px;
+  font-size: 15px;
+  color: var(--muted);
+  border-radius: 11px;
+}
+.language-switch button[aria-pressed="true"] {
+  color: var(--blue);
+  background: var(--paper);
+  box-shadow: 0 1px 5px #1018281a;
+}
+.result-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.result-line svg {
+  width: 19px;
+  height: 19px;
+}
+.answer-line {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin: 8px 0 16px;
+}
+.answer-line small {
+  flex: none;
+}
+.explain .concept small {
+  font-weight: 600;
+  color: var(--blue);
+}
+.explain .concept strong {
+  line-height: 1.35;
+  margin: 5px 0 10px;
+}
+.explain p {
+  white-space: pre-line;
+  line-height: 1.65;
+  margin: 7px 0 16px;
+}
+.explain:lang(zh-Hans) {
+  letter-spacing: normal;
+}
+.explain .concept p {
+  margin-bottom: 0;
+}
+.reference {
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 14px;
+}
+.reference summary {
+  padding: 13px 0;
+}

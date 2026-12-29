@@ -1,5 +1,5 @@
 const prefix = "studio:" + self.registration.scope,
-  cache = prefix + "f6712946390689a7f08bb165";
+  cache = prefix + "a7cc148e3fd68f1b3dd67caf";
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches

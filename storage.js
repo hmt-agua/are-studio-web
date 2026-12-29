@@ -137,7 +137,7 @@ const defaults = () => ({
   bookmarks: [],
   history: [],
   session: null,
-  settings: { theme: "auto", goal: 10, zh: true },
+  settings: { theme: "auto", goal: 10, zh: false },
   since: Date.now(),
   exported: 0,
 });

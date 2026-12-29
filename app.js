@@ -430,12 +430,69 @@ function showTerm(index, label) {
   panel.showModal();
 }
 
+function languageSwitch(zh) {
+  return `<div class="language-switch" role="group" aria-label="${zh ? "解析语言" : "Explanation language"}">
+    ${[
+      ["zh-Hans", "简体中文"],
+      ["en", "English"],
+    ]
+      .map(([lang, label]) => {
+        const selected = zh === (lang === "zh-Hans");
+        return btn(
+          selected ? "current-language" : "zh",
+          label,
+          "",
+          `lang="${lang}" aria-pressed="${selected}"`,
+        );
+      })
+      .join("")}
+  </div>`;
+}
 function feedback(q, h) {
-  return `<div class="explain"><b class="${h.ok ? "good" : "bad"}">${h.ok ? "Correct" : "Incorrect"}</b>
- <p>${q.selfCheck ? "Target" : q.kind === "pdf_item" ? "Provisional key" : "Answer"} · ${q.answer.map((i) => esc(q.choices[i])).join(" + ")}</p>
- ${q.concept ? `<section class="concept"><small>Key concept${state.settings.zh ? " · 知识点" : ""}</small><strong>${esc(q.concept.term)}</strong>${q.concept.en ? `<p>${esc(q.concept.en)}</p>` : ""}${state.settings.zh ? `<p lang="zh-Hans">${esc(q.concept.zh)}</p>` : ""}</section><b>${state.settings.zh ? "本题解法 · " : ""}Explanation</b><br>` : ""}
- ${esc(q.en)}${images(q.back)}<p>${btn("zh", state.settings.zh ? "隐藏中文" : "显示中文", "link")}</p>
- ${state.settings.zh ? `<p lang="zh-Hans">${esc(q.zh)}</p>` : ""}<small>${esc(q.reference)}</small></div>`;
+  const zh = state.settings.zh;
+  const local = (cn, en) => (zh ? cn : en);
+  const verdict = h.ok
+    ? local("回答正确", "Correct")
+    : local("回答错误", "Incorrect");
+  const answer = q.selfCheck
+    ? local("自评", "Self-check")
+    : q.kind === "pdf_item"
+      ? local("暂定答案", "Provisional key")
+      : local("正确答案", "Answer");
+  const choice = q.selfCheck
+    ? h.ok
+      ? local("已掌握", "Remembered")
+      : local("再复习", "Review again")
+    : q.answer
+        .map((i) => {
+          const letter = String.fromCharCode(65 + i);
+          return letter === q.choices[i]
+            ? letter
+            : letter + " · " + esc(q.choices[i]);
+        })
+        .join(" + ");
+  // Some banks append a formula already present in the translated solution.
+  const lines = local(q.zh, q.en).trim().split("\n");
+  const formula = lines.at(-1).trim();
+  if (formula.includes("=") && lines.slice(0, -1).join("\n").includes(formula))
+    lines.pop();
+  const concept = q.concept,
+    detail = zh ? concept?.zh : concept?.en;
+  return `<div class="explain" lang="${local("zh-Hans", "en")}">
+    ${languageSwitch(zh)}
+    <b class="result-line ${h.ok ? "good" : "bad"}">${icon(h.ok ? "check" : "wrong")}${verdict}</b>
+    <div class="answer-line"><small>${answer}</small><strong>${choice}</strong></div>
+    ${
+      concept
+        ? `<section class="concept"><small>${local("知识点", "Key concept")}</small>
+    <strong lang="en">${esc(concept.term)}</strong>${detail ? `<p lang="${local("zh-Hans", "en")}">${esc(detail)}</p>` : ""}</section>`
+        : ""
+    }
+    <b>${local("本题解法", "Explanation")}</b>
+    <p class="reason" lang="${local("zh-Hans", "en")}">${esc(lines.join("\n"))}</p>
+    ${images(q.back)}
+    ${q.reference ? `<details class="reference"><summary>${local("查看参考资料", "References")}</summary><small>${esc(q.reference)}</small></details>` : ""}
+  </div>`;
 }
 function mark(id) {
   return btn(
@@ -562,7 +619,7 @@ function settings() {
    ],
    s.theme,
  )}
- ${btn("goal", "Daily goal · " + s.goal, "link")} ${btn("zh", "简体中文 · " + (s.zh ? "On" : "Off"), "link")}</section>
+ ${btn("goal", "Daily goal · " + s.goal, "link")} <label>Explanation language</label>${languageSwitch(s.zh)}</section>
  <h2>Data protection</h2><section class="card pad">
  <b>${window.encryptedLibrary ? "Encrypted library · Images available offline once cached" : hosted ? "Online access required" : offline ? "Offline files ready" : "Offline cache not confirmed"}</b><p>Last export requested · ${state.exported ? new Date(state.exported).toLocaleString() : "Never"}</p>
  <p>Save a copy to Files weekly. Clearing browser data removes local records and snapshots.</p>
@@ -714,7 +771,7 @@ async function restore(raw) {
   await commit(data, true);
   configure();
 }
-async function action(k) {
+async function action(k, trigger) {
   if (k === "lock") return location.reload();
   const a = state.session;
   if (
@@ -783,7 +840,22 @@ async function action(k) {
     );
     await save((s) => (s.settings.goal = +goal));
   }
-  if (k === "zh") await save((s) => (s.settings.zh = !s.settings.zh));
+  if (k === "current-language") return;
+  if (k === "zh") {
+    const groups = [...document.querySelectorAll(".language-switch")];
+    const index = groups.findIndex((g) => g.contains(trigger));
+    const y = groups[index]?.getBoundingClientRect().top;
+    await save((s) => (s.settings.zh = !s.settings.zh));
+    render();
+    const current = document.querySelectorAll(".language-switch")[index];
+    if (current) {
+      scrollBy(0, current.getBoundingClientRect().top - y);
+      current
+        .querySelector("[aria-pressed=true]")
+        .focus({ preventScroll: true });
+    }
+    return;
+  }
   if (k === "profile") {
     const name = prompt(
       "Enter a new or existing profile name",
@@ -937,7 +1009,7 @@ document.onclick = (e) => {
   const b = e.target.closest("[data-do]");
   if (b?.dataset.do.startsWith("term:"))
     return showTerm(Number(b.dataset.do.slice(5)), b.textContent);
-  if (b) run(() => action(b.dataset.do));
+  if (b) run(() => action(b.dataset.do, b));
 };
 document.onchange = (e) => run(() => change(e.target));
 document.addEventListener("visibilitychange", () => {
